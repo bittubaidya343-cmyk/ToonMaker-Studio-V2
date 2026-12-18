@@ -29,6 +29,9 @@ jobs:
       - name: Restore App Code
         run: cp /tmp/toonmaker_main.dart lib/main.dart
 
+      - name: Install Dependencies
+        run: flutter pub get
+
       - name: Build APK
         run: flutter build apk --release
 
