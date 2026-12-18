@@ -37,10 +37,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> createProject() async {
     final controller = TextEditingController();
 
-    final projectName = await showDialog<String>(
+    final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF222336),
         title: const Text('Create New Project'),
         content: TextField(
           controller: controller,
@@ -56,9 +55,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           ElevatedButton(
             onPressed: () {
-              final name = controller.text.trim();
-              if (name.isNotEmpty) {
-                Navigator.pop(context, name);
+              if (controller.text.trim().isNotEmpty) {
+                Navigator.pop(context, controller.text.trim());
               }
             },
             child: const Text('Create'),
@@ -69,17 +67,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
     controller.dispose();
 
-    if (projectName != null && projectName.trim().isNotEmpty) {
-      setState(() {
-        projects.add(projectName.trim());
-      });
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$projectName created successfully!')),
-      );
+    if (name != null) {
+      setState(() => projects.add(name));
     }
+  }
+
+  void openProject(String name) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DrawingEditor(projectName: name),
+      ),
+    );
   }
 
   @override
@@ -95,36 +94,8 @@ class _HomeScreenState extends State<HomeScreen> {
         label: const Text('New Project'),
       ),
       body: projects.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: const [
-                  Icon(
-                    Icons.movie_creation,
-                    size: 85,
-                    color: Color(0xFF9B7BFF),
-                  ),
-                  SizedBox(height: 20),
-                  Text(
-                    'Welcome to ToonMaker Studio!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SizedBox(height: 10),
-                  Text(
-                    'Create Your Own 2D Animation',
-                    style: TextStyle(color: Colors.white70),
-                  ),
-                  SizedBox(height: 65),
-                  Text(
-                    'No projects yet. Create your first project!',
-                    style: TextStyle(color: Colors.white54),
-                  ),
-                ],
-              ),
+          ? const Center(
+              child: Text('Create your first project!'),
             )
           : ListView.builder(
               padding: const EdgeInsets.all(16),
@@ -140,10 +111,226 @@ class _HomeScreenState extends State<HomeScreen> {
                     title: Text(projects[index]),
                     subtitle: const Text('Animation Project'),
                     trailing: const Icon(Icons.arrow_forward_ios),
+                    onTap: () => openProject(projects[index]),
                   ),
                 );
               },
             ),
     );
   }
+}
+
+class DrawingEditor extends StatefulWidget {
+  final String projectName;
+
+  const DrawingEditor({
+    super.key,
+    required this.projectName,
+  });
+
+  @override
+  State<DrawingEditor> createState() => _DrawingEditorState();
+}
+
+class _DrawingEditorState extends State<DrawingEditor> {
+  final List<List<Offset>> strokes = [];
+  final List<Color> strokeColors = [];
+  final List<double> strokeWidths = [];
+
+  Color selectedColor = Colors.black;
+  double brushSize = 5;
+  bool eraser = false;
+
+  void startDrawing(Offset point) {
+    setState(() {
+      strokes.add([point]);
+      strokeColors.add(eraser ? Colors.white : selectedColor);
+      strokeWidths.add(eraser ? 25 : brushSize);
+    });
+  }
+
+  void continueDrawing(Offset point) {
+    if (strokes.isEmpty) return;
+    setState(() {
+      strokes.last.add(point);
+    });
+  }
+
+  void undo() {
+    if (strokes.isEmpty) return;
+    setState(() {
+      strokes.removeLast();
+      strokeColors.removeLast();
+      strokeWidths.removeLast();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.projectName),
+        backgroundColor: const Color(0xFF191A27),
+        actions: [
+          IconButton(
+            onPressed: undo,
+            icon: const Icon(Icons.undo),
+            tooltip: 'Undo',
+          ),
+          IconButton(
+            onPressed: () {
+              setState(() {
+                strokes.clear();
+                strokeColors.clear();
+                strokeWidths.clear();
+              });
+            },
+            icon: const Icon(Icons.delete_outline),
+            tooltip: 'Clear',
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            color: const Color(0xFF222336),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                IconButton(
+                  onPressed: () => setState(() => eraser = false),
+                  color: !eraser ? Colors.purpleAccent : Colors.white,
+                  icon: const Icon(Icons.brush),
+                  tooltip: 'Brush',
+                ),
+                IconButton(
+                  onPressed: () => setState(() => eraser = true),
+                  color: eraser ? Colors.purpleAccent : Colors.white,
+                  icon: const Icon(Icons.auto_fix_normal),
+                  tooltip: 'Eraser',
+                ),
+                IconButton(
+                  onPressed: () => setState(
+                    () => selectedColor = Colors.black,
+                  ),
+                  color: Colors.white,
+                  icon: const Icon(Icons.circle, color: Colors.black),
+                ),
+                IconButton(
+                  onPressed: () => setState(
+                    () => selectedColor = Colors.red,
+                  ),
+                  icon: const Icon(Icons.circle, color: Colors.red),
+                ),
+                IconButton(
+                  onPressed: () => setState(
+                    () => selectedColor = Colors.blue,
+                  ),
+                  icon: const Icon(Icons.circle, color: Colors.blue),
+                ),
+                IconButton(
+                  onPressed: () => setState(
+                    () => selectedColor = Colors.green,
+                  ),
+                  icon: const Icon(Icons.circle, color: Colors.green),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                const Text('Brush Size'),
+                Expanded(
+                  child: Slider(
+                    value: brushSize,
+                    min: 1,
+                    max: 20,
+                    onChanged: (value) {
+                      setState(() => brushSize = value);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.all(12),
+              color: Colors.white,
+              child: GestureDetector(
+                onPanStart: (details) {
+                  startDrawing(details.localPosition);
+                },
+                onPanUpdate: (details) {
+                  continueDrawing(details.localPosition);
+                },
+                child: CustomPaint(
+                  painter: DrawingPainter(
+                    strokes,
+                    strokeColors,
+                    strokeWidths,
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+          Container(
+            height: 55,
+            color: const Color(0xFF222336),
+            child: const Center(
+              child: Text('Frame 1  |  Drawing Canvas'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class DrawingPainter extends CustomPainter {
+  final List<List<Offset>> strokes;
+  final List<Color> colors;
+  final List<double> widths;
+
+  DrawingPainter(this.strokes, this.colors, this.widths);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (int i = 0; i < strokes.length; i++) {
+      final paint = Paint()
+        ..color = colors[i]
+        ..strokeWidth = widths[i]
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+
+      final points = strokes[i];
+
+      if (points.length == 1) {
+        canvas.drawCircle(
+          points.first,
+          widths[i] / 2,
+          Paint()..color = colors[i],
+        );
+      } else {
+        final path = Path()..moveTo(
+          points.first.dx,
+          points.first.dy,
+        );
+
+        for (final point in points.skip(1)) {
+          path.lineTo(point.dx, point.dy);
+        }
+
+        canvas.drawPath(path, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant DrawingPainter oldDelegate) => true;
 }
