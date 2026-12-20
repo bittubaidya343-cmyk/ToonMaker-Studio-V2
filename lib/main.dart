@@ -5,14 +5,17 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+
+const purple = Color(0xFF7952D8);
+const darkBackground = Color(0xFF17151F);
+
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
   runApp(const ToonMakerApp());
 }
 
-const purple = Color(0xFF8B5CF6);
+// ---------------- APP ----------------
 
 class ToonMakerApp extends StatelessWidget {
   const ToonMakerApp({super.key});
@@ -24,8 +27,11 @@ class ToonMakerApp extends StatelessWidget {
       title: 'ToonMaker Studio V2',
       theme: ThemeData(
         brightness: Brightness.dark,
-        colorSchemeSeed: purple,
-        scaffoldBackgroundColor: const Color(0xFF15151F),
+        scaffoldBackgroundColor: darkBackground,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: purple,
+          brightness: Brightness.dark,
+        ),
         useMaterial3: true,
       ),
       home: const HomeScreen(),
@@ -33,54 +39,104 @@ class ToonMakerApp extends StatelessWidget {
   }
 }
 
-// ---------------- PROJECT STORAGE ----------------
+// ---------------- STORAGE ----------------
 
 class ProjectStore {
   static Future<Directory> folder() async {
-    final dir = await getApplicationDocumentsDirectory();
-    final projectDir = Directory('${dir.path}/ToonMakerProjects');
-    if (!await projectDir.exists()) {
-      await projectDir.create(recursive: true);
+    final root = await getApplicationDocumentsDirectory();
+    final dir = Directory('${root.path}/ToonMakerProjects');
+
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
     }
-    return projectDir;
+
+    return dir;
   }
 
-  static Future<List<File>> getProjects() async {
+  static String safeName(String name) {
+    return name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+  }
+
+  static Future<File> projectFile(String name) async {
     final dir = await folder();
-    return dir
+    return File('${dir.path}/${safeName(name)}.json');
+  }
+
+  static Future<void> save(AnimationProject project) async {
+    final file = await projectFile(project.name);
+    await file.writeAsString(jsonEncode(project.toJson()));
+  }
+
+  static Future<AnimationProject?> load(String name) async {
+    final file = await projectFile(name);
+
+    if (!await file.exists()) return null;
+
+    final data = jsonDecode(await file.readAsString());
+    return AnimationProject.fromJson(data);
+  }
+
+  static Future<List<String>> list() async {
+    final dir = await folder();
+    final files = dir
         .listSync()
         .whereType<File>()
         .where((f) => f.path.endsWith('.json'))
         .toList();
+
+    return files.map((f) {
+      return f.uri.pathSegments.last.replaceAll('.json', '');
+    }).toList();
   }
 
-  static Future<File> createFile(String name) async {
+  static Future<void> delete(String name) async {
+    final file = await projectFile(name);
+    if (await file.exists()) await file.delete();
+  }
+
+  static Future<String> saveCharacterImage(String sourcePath) async {
     final dir = await folder();
-    final id = DateTime.now().microsecondsSinceEpoch;
-    return File('${dir.path}/project_$id.json');
+    final imageDir = Directory('${dir.path}/characters');
+
+    if (!await imageDir.exists()) {
+      await imageDir.create(recursive: true);
+    }
+
+    final extension = sourcePath.contains('.')
+        ? sourcePath.split('.').last.toLowerCase()
+        : 'png';
+
+    final filename =
+        'character_${DateTime.now().microsecondsSinceEpoch}.$extension';
+
+    final saved = await File(sourcePath).copy(
+      '${imageDir.path}/$filename',
+    );
+
+    return saved.path;
   }
 }
 
-// ---------------- DRAWING DATA ----------------
+// ---------------- DATA MODELS ----------------
 
 class DrawStroke {
   List<Offset> points;
-  int color;
+  Color color;
   double width;
-  bool erase;
+  bool eraser;
 
   DrawStroke({
     required this.points,
     required this.color,
     required this.width,
-    this.erase = false,
+    this.eraser = false,
   });
 
   Map<String, dynamic> toJson() => {
         'points': points.map((p) => [p.dx, p.dy]).toList(),
-        'color': color,
+        'color': color.toARGB32(),
         'width': width,
-        'erase': erase,
+        'eraser': eraser,
       };
 
   factory DrawStroke.fromJson(Map<String, dynamic> json) {
@@ -91,9 +147,9 @@ class DrawStroke {
                 (p[1] as num).toDouble(),
               ))
           .toList(),
-      color: json['color'] as int,
+      color: Color((json['color'] as num).toInt()),
       width: (json['width'] as num).toDouble(),
-      erase: json['erase'] == true,
+      eraser: json['eraser'] == true,
     );
   }
 }
@@ -110,11 +166,43 @@ class FrameData {
 
   factory FrameData.fromJson(Map<String, dynamic> json) {
     return FrameData(
-      strokes: (json['strokes'] as List)
-          .map((s) => DrawStroke.fromJson(
-                Map<String, dynamic>.from(s),
-              ))
+      strokes: (json['strokes'] as List? ?? [])
+          .map((s) => DrawStroke.fromJson(s))
           .toList(),
+    );
+  }
+}
+
+class CharacterLayer {
+  String path;
+  double x;
+  double y;
+  double scale;
+  bool visible;
+
+  CharacterLayer({
+    required this.path,
+    this.x = 0.35,
+    this.y = 0.25,
+    this.scale = 1.0,
+    this.visible = true,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'path': path,
+        'x': x,
+        'y': y,
+        'scale': scale,
+        'visible': visible,
+      };
+
+  factory CharacterLayer.fromJson(Map<String, dynamic> json) {
+    return CharacterLayer(
+      path: json['path'],
+      x: (json['x'] as num?)?.toDouble() ?? 0.35,
+      y: (json['y'] as num?)?.toDouble() ?? 0.25,
+      scale: (json['scale'] as num?)?.toDouble() ?? 1.0,
+      visible: json['visible'] != false,
     );
   }
 }
@@ -122,32 +210,37 @@ class FrameData {
 class AnimationProject {
   String name;
   List<FrameData> frames;
+  List<CharacterLayer> characters;
   int fps;
   bool loop;
 
   AnimationProject({
     required this.name,
     List<FrameData>? frames,
+    List<CharacterLayer>? characters,
     this.fps = 12,
     this.loop = true,
-  }) : frames = frames ?? [FrameData()];
+  })  : frames = frames ?? [FrameData()],
+        characters = characters ?? [];
 
   Map<String, dynamic> toJson() => {
         'name': name,
         'fps': fps,
         'loop': loop,
         'frames': frames.map((f) => f.toJson()).toList(),
+        'characters': characters.map((c) => c.toJson()).toList(),
       };
 
   factory AnimationProject.fromJson(Map<String, dynamic> json) {
     return AnimationProject(
       name: json['name'] ?? 'My Project',
-      fps: json['fps'] ?? 12,
-      loop: json['loop'] ?? true,
-      frames: (json['frames'] as List)
-          .map((f) => FrameData.fromJson(
-                Map<String, dynamic>.from(f),
-              ))
+      fps: (json['fps'] as num?)?.toInt() ?? 12,
+      loop: json['loop'] != false,
+      frames: (json['frames'] as List? ?? [])
+          .map((f) => FrameData.fromJson(f))
+          .toList(),
+      characters: (json['characters'] as List? ?? [])
+          .map((c) => CharacterLayer.fromJson(c))
           .toList(),
     );
   }
@@ -163,26 +256,27 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  List<File> files = [];
+  List<String> projects = [];
   bool loading = true;
 
   @override
   void initState() {
     super.initState();
-    loadProjects();
+    refresh();
   }
 
-  Future<void> loadProjects() async {
-    final result = await ProjectStore.getProjects();
+  Future<void> refresh() async {
+    final items = await ProjectStore.list();
     if (!mounted) return;
+
     setState(() {
-      files = result.reversed.toList();
+      projects = items;
       loading = false;
     });
   }
 
   Future<void> createProject() async {
-    final controller = TextEditingController();
+    final controller = TextEditingController(text: 'My Animation');
 
     final name = await showDialog<String>(
       context: context,
@@ -190,9 +284,8 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('New Project'),
         content: TextField(
           controller: controller,
-          autofocus: true,
           decoration: const InputDecoration(
-            hintText: 'Project name',
+            labelText: 'Project Name',
           ),
         ),
         actions: [
@@ -211,70 +304,42 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    if (name == null || name.trim().isEmpty) return;
+    if (name == null) return;
 
-    final project = AnimationProject(name: name.trim());
-    final file = await ProjectStore.createFile(name);
-    await file.writeAsString(jsonEncode(project.toJson()));
+    final project = AnimationProject(name: name);
+    await ProjectStore.save(project);
+    await openProject(project);
+  }
 
-    if (!mounted) return;
+  Future<void> openProject(AnimationProject project) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => DrawingEditor(
-          project: project,
-          file: file,
-        ),
+        builder: (_) => DrawingEditor(project: project),
       ),
     );
-    loadProjects();
+
+    refresh();
   }
 
-  Future<void> openProject(File file) async {
-    try {
-      final data = jsonDecode(await file.readAsString());
-      final project = AnimationProject.fromJson(
-        Map<String, dynamic>.from(data),
-      );
-
-      if (!mounted) return;
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => DrawingEditor(
-            project: project,
-            file: file,
-          ),
-        ),
-      );
-      loadProjects();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Project খুলতে সমস্যা হয়েছে')),
-      );
-    }
+  Future<void> openSavedProject(String name) async {
+    final project = await ProjectStore.load(name);
+    if (project != null) await openProject(project);
   }
 
-  Future<void> deleteProject(File file) async {
-    await file.delete();
-    loadProjects();
-  }
-
-  Future<String> projectName(File file) async {
-    try {
-      final data = jsonDecode(await file.readAsString());
-      return data['name'] ?? 'My Project';
-    } catch (_) {
-      return 'My Project';
-    }
+  Future<void> deleteProject(String name) async {
+    await ProjectStore.delete(name);
+    refresh();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ToonMaker Studio V2'),
+        title: const Text(
+          'ToonMaker Studio V2',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: createProject,
@@ -283,34 +348,28 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : files.isEmpty
+          : projects.isEmpty
               ? const Center(
-                  child: Text(
-                    'এখনও কোনো project সেভ করা হয়নি।',
-                    style: TextStyle(fontSize: 16),
-                  ),
+                  child: Text('এখনও কোনো project সেভ করা হয়নি।'),
                 )
               : ListView.builder(
                   padding: const EdgeInsets.all(12),
-                  itemCount: files.length,
+                  itemCount: projects.length,
                   itemBuilder: (context, index) {
-                    final file = files[index];
+                    final name = projects[index];
+
                     return Card(
                       child: ListTile(
                         leading: const Icon(
                           Icons.movie_creation_outlined,
                           color: purple,
                         ),
-                        title: FutureBuilder<String>(
-                          future: projectName(file),
-                          builder: (context, snapshot) =>
-                              Text(snapshot.data ?? 'Loading...'),
-                        ),
-                        subtitle: const Text('Saved on this phone'),
-                        onTap: () => openProject(file),
+                        title: Text(name),
+                        subtitle: const Text('Saved Project'),
+                        onTap: () => openSavedProject(name),
                         trailing: IconButton(
                           icon: const Icon(Icons.delete_outline),
-                          onPressed: () => deleteProject(file),
+                          onPressed: () => deleteProject(name),
                         ),
                       ),
                     );
@@ -324,12 +383,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class DrawingEditor extends StatefulWidget {
   final AnimationProject project;
-  final File file;
 
   const DrawingEditor({
     super.key,
     required this.project,
-    required this.file,
   });
 
   @override
@@ -338,32 +395,57 @@ class DrawingEditor extends StatefulWidget {
 
 class _DrawingEditorState extends State<DrawingEditor> {
   int selectedFrame = 0;
-  int selectedColor = 0xFF000000;
+  int selectedCharacter = -1;
+
+  Color selectedColor = Colors.black;
   double brushSize = 4;
   bool eraser = false;
   bool onionSkin = false;
   bool playing = false;
+
   Timer? timer;
-  DrawStroke? currentStroke;
+  DrawStroke? activeStroke;
 
   FrameData get current => widget.project.frames[selectedFrame];
 
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
   Future<void> saveProject() async {
+    await ProjectStore.save(widget.project);
+  }
+
+  Future<void> importCharacter() async {
+    final picker = ImagePicker();
+
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+    );
+
+    if (picked == null) return;
+
     try {
-      await widget.file.writeAsString(
-        jsonEncode(widget.project.toJson()),
-      );
+      final savedPath =
+          await ProjectStore.saveCharacterImage(picked.path);
+
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Project Saved Successfully'),
-          duration: Duration(seconds: 1),
-        ),
-      );
+
+      setState(() {
+        widget.project.characters.add(
+          CharacterLayer(path: savedPath),
+        );
+        selectedCharacter = widget.project.characters.length - 1;
+      });
+
+      await saveProject();
     } catch (e) {
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Save করা যায়নি')),
+        SnackBar(content: Text('Image import failed: $e')),
       );
     }
   }
@@ -373,28 +455,29 @@ class _DrawingEditorState extends State<DrawingEditor> {
       widget.project.frames.add(FrameData());
       selectedFrame = widget.project.frames.length - 1;
     });
+
     saveProject();
   }
 
-  void undo() {
-    if (current.strokes.isEmpty) return;
-    setState(() => current.strokes.removeLast());
-    saveProject();
-  }
+  void deleteFrame() {
+    if (widget.project.frames.length <= 1) return;
 
-  void clearFrame() {
-    setState(() => current.strokes.clear());
+    setState(() {
+      widget.project.frames.removeAt(selectedFrame);
+
+      if (selectedFrame >= widget.project.frames.length) {
+        selectedFrame = widget.project.frames.length - 1;
+      }
+    });
+
     saveProject();
   }
 
   void startPlayback() {
-    if (playing) {
-      timer?.cancel();
-      setState(() => playing = false);
-      return;
-    }
+    if (widget.project.frames.length <= 1) return;
 
     setState(() => playing = true);
+
     timer?.cancel();
 
     timer = Timer.periodic(
@@ -402,53 +485,81 @@ class _DrawingEditorState extends State<DrawingEditor> {
       (_) {
         if (!mounted) return;
 
-        if (selectedFrame < widget.project.frames.length - 1) {
-          setState(() => selectedFrame++);
-        } else if (widget.project.loop) {
-          setState(() => selectedFrame = 0);
-        } else {
-          timer?.cancel();
-          setState(() => playing = false);
-        }
+        setState(() {
+          if (selectedFrame < widget.project.frames.length - 1) {
+            selectedFrame++;
+          } else if (widget.project.loop) {
+            selectedFrame = 0;
+          } else {
+            stopPlayback();
+          }
+        });
       },
     );
   }
 
   void stopPlayback() {
     timer?.cancel();
-    if (playing && mounted) {
+    timer = null;
+
+    if (mounted) {
       setState(() => playing = false);
     }
   }
 
-  void addPoint(Offset position, Size size) {
+  void addPoint(Offset localPosition, Size size, {bool start = false}) {
     final point = Offset(
-      (position.dx / size.width).clamp(0.0, 1.0),
-      (position.dy / size.height).clamp(0.0, 1.0),
+      (localPosition.dx / size.width).clamp(0.0, 1.0),
+      (localPosition.dy / size.height).clamp(0.0, 1.0),
     );
 
     setState(() {
-      if (currentStroke == null) {
-        currentStroke = DrawStroke(
+      if (start) {
+        activeStroke = DrawStroke(
           points: [point],
           color: selectedColor,
           width: brushSize,
-          erase: eraser,
+          eraser: eraser,
         );
-        current.strokes.add(currentStroke!);
+
+        current.strokes.add(activeStroke!);
       } else {
-        currentStroke!.points.add(point);
+        activeStroke?.points.add(point);
       }
     });
   }
 
-  @override
-  void dispose() {
-    timer?.cancel();
-    widget.file.writeAsString(
-      jsonEncode(widget.project.toJson()),
-    );
-    super.dispose();
+  void finishStroke() {
+    activeStroke = null;
+    saveProject();
+  }
+
+  void moveCharacter(
+    CharacterLayer character,
+    Offset delta,
+    Size canvasSize,
+  ) {
+    setState(() {
+      character.x = (character.x + delta.dx / canvasSize.width)
+          .clamp(0.0, 0.85);
+
+      character.y = (character.y + delta.dy / canvasSize.height)
+          .clamp(0.0, 0.85);
+    });
+  }
+
+  void removeCharacter() {
+    if (selectedCharacter < 0 ||
+        selectedCharacter >= widget.project.characters.length) {
+      return;
+    }
+
+    setState(() {
+      widget.project.characters.removeAt(selectedCharacter);
+      selectedCharacter = -1;
+    });
+
+    saveProject();
   }
 
   @override
@@ -458,225 +569,482 @@ class _DrawingEditorState extends State<DrawingEditor> {
         title: Text(widget.project.name),
         actions: [
           IconButton(
+            tooltip: 'Import Character',
+            icon: const Icon(Icons.person_add_alt_1),
+            onPressed: importCharacter,
+          ),
+          IconButton(
             tooltip: 'Save Project',
-            onPressed: saveProject,
             icon: const Icon(Icons.save),
+            onPressed: () async {
+              await saveProject();
+
+              if (!mounted) return;
+
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Project Saved')),
+              );
+            },
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // Drawing tools
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
+      body: SafeArea(
+        child: Column(
+          children: [
+            // TOOLBAR
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Brush',
+                    onPressed: () => setState(() => eraser = false),
+                    icon: Icon(
+                      Icons.brush,
+                      color: !eraser ? Colors.amber : Colors.white,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Eraser',
+                    onPressed: () => setState(() => eraser = true),
+                    icon: Icon(
+                      Icons.cleaning_services,
+                      color: eraser ? Colors.amber : Colors.white,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Undo',
+                    onPressed: () {
+                      if (current.strokes.isNotEmpty) {
+                        setState(() => current.strokes.removeLast());
+                        saveProject();
+                      }
+                    },
+                    icon: const Icon(Icons.undo),
+                  ),
+                  IconButton(
+                    tooltip: 'Clear Frame',
+                    onPressed: () {
+                      setState(() => current.strokes.clear());
+                      saveProject();
+                    },
+                    icon: const Icon(Icons.delete_sweep),
+                  ),
+                  IconButton(
+                    tooltip: 'Import Character',
+                    onPressed: importCharacter,
+                    icon: const Icon(Icons.add_photo_alternate),
+                  ),
+                ],
+              ),
+            ),
+
+            // COLORS
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                IconButton(
-                  tooltip: 'Brush',
-                  onPressed: () => setState(() => eraser = false),
-                  icon: Icon(
-                    Icons.brush,
-                    color: !eraser ? purple : null,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Eraser',
-                  onPressed: () => setState(() => eraser = true),
-                  icon: Icon(
-                    Icons.auto_fix_high,
-                    color: eraser ? purple : null,
-                  ),
-                ),
                 colorButton(Colors.black),
                 colorButton(Colors.red),
                 colorButton(Colors.blue),
                 colorButton(Colors.green),
-                IconButton(
-                  tooltip: 'Undo',
-                  onPressed: undo,
-                  icon: const Icon(Icons.undo),
-                ),
-                IconButton(
-                  tooltip: 'Clear Frame',
-                  onPressed: clearFrame,
-                  icon: const Icon(Icons.delete_outline),
-                ),
+                colorButton(Colors.orange),
+                colorButton(Colors.purple),
               ],
             ),
-          ),
 
-          // Brush size
-          Row(
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(left: 12),
-                child: Text('Brush Size'),
-              ),
-              Expanded(
-                child: Slider(
-                  value: brushSize,
-                  min: 1,
-                  max: 20,
-                  onChanged: (v) => setState(() => brushSize = v),
-                ),
-              ),
-              Text(brushSize.toStringAsFixed(0)),
-              const SizedBox(width: 12),
-            ],
-          ),
-
-          // Drawing canvas
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final canvasSize = Size(
-                    constraints.maxWidth,
-                    constraints.maxHeight,
-                  );
-
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border.all(color: purple, width: 1.5),
-                      borderRadius: BorderRadius.circular(8),
+            // BRUSH SIZE
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  const Text('Brush'),
+                  Expanded(
+                    child: Slider(
+                      min: 1,
+                      max: 25,
+                      value: brushSize,
+                      onChanged: (value) {
+                        setState(() => brushSize = value);
+                      },
                     ),
-                    clipBehavior: Clip.hardEdge,
-                    child: GestureDetector(
-                      onPanStart: (details) {
-                        stopPlayback();
-                        currentStroke = null;
-                        addPoint(details.localPosition, canvasSize);
-                      },
-                      onPanUpdate: (details) {
-                        addPoint(details.localPosition, canvasSize);
-                      },
-                      onPanEnd: (_) {
-                        currentStroke = null;
-                        saveProject();
-                      },
-                      child: CustomPaint(
-                        size: Size.infinite,
-                        painter: DrawingPainter(
-                          strokes: current.strokes,
-                          previousStrokes: onionSkin && selectedFrame > 0
-                              ? widget.project
-                                  .frames[selectedFrame - 1].strokes
-                              : [],
+                  ),
+                  Text(brushSize.toStringAsFixed(0)),
+                ],
+              ),
+            ),
+
+            // CANVAS
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final canvasSize = Size(
+                      constraints.maxWidth,
+                      constraints.maxHeight,
+                    );
+
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(
+                          color: purple,
+                          width: 2,
                         ),
                       ),
-                    ),
-                  );
-                },
+                      child: Stack(
+                        clipBehavior: Clip.hardEdge,
+                        children: [
+                          if (onionSkin && selectedFrame > 0)
+                            Positioned.fill(
+                              child: CustomPaint(
+                                painter: DrawingPainter(
+                                  widget.project.frames[selectedFrame - 1]
+                                      .strokes,
+                                  opacity: 0.22,
+                                ),
+                              ),
+                            ),
+
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: DrawingPainter(current.strokes),
+                            ),
+                          ),
+
+                          Positioned.fill(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onPanStart: (details) {
+                                addPoint(
+                                  details.localPosition,
+                                  canvasSize,
+                                  start: true,
+                                );
+                              },
+                              onPanUpdate: (details) {
+                                addPoint(
+                                  details.localPosition,
+                                  canvasSize,
+                                );
+                              },
+                              onPanEnd: (_) => finishStroke(),
+                            ),
+                          ),
+
+                          ...List.generate(
+                            widget.project.characters.length,
+                            (index) {
+                              final character =
+                                  widget.project.characters[index];
+
+                              if (!character.visible) {
+                                return const SizedBox.shrink();
+                              }
+
+                              final imageWidth =
+                                  canvasSize.width * 0.25 * character.scale;
+
+                              final imageHeight =
+                                  canvasSize.height * 0.55 * character.scale;
+
+                              return Positioned(
+                                left: character.x * canvasSize.width,
+                                top: character.y * canvasSize.height,
+                                width: imageWidth,
+                                height: imageHeight,
+                                child: GestureDetector(
+                                  onTap: () {
+                                    setState(() {
+                                      selectedCharacter = index;
+                                    });
+                                  },
+                                  onPanStart: (_) {
+                                    setState(() {
+                                      selectedCharacter = index;
+                                    });
+                                  },
+                                  onPanUpdate: (details) {
+                                    moveCharacter(
+                                      character,
+                                      details.delta,
+                                      canvasSize,
+                                    );
+                                  },
+                                  onPanEnd: (_) => saveProject(),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      border: selectedCharacter == index
+                                          ? Border.all(
+                                              color: Colors.blue,
+                                              width: 2,
+                                            )
+                                          : null,
+                                    ),
+                                    child: Image.file(
+                                      File(character.path),
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, __, ___) {
+                                        return const Center(
+                                          child: Icon(
+                                            Icons.broken_image,
+                                            color: Colors.red,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
-          ),
 
-          // Playback controls
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                onPressed: startPlayback,
-                icon: Icon(
-                  playing ? Icons.pause_circle : Icons.play_circle,
-                  size: 38,
-                  color: purple,
-                ),
+            // CHARACTER LAYERS
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 6,
               ),
-              const SizedBox(width: 8),
-              const Text('FPS'),
-              const SizedBox(width: 8),
-              DropdownButton<int>(
-                value: widget.project.fps,
-                items: [6, 12, 24, 30]
-                    .map((v) => DropdownMenuItem(
-                          value: v,
-                          child: Text('$v'),
-                        ))
-                    .toList(),
-                onChanged: (v) {
-                  if (v == null) return;
-                  setState(() => widget.project.fps = v);
-                  if (playing) {
-                    stopPlayback();
-                    startPlayback();
-                  }
-                  saveProject();
-                },
-              ),
-              const SizedBox(width: 12),
-              const Text('Loop'),
-              Switch(
-                value: widget.project.loop,
-                onChanged: (v) {
-                  setState(() => widget.project.loop = v);
-                  saveProject();
-                },
-              ),
-              const Text('Onion'),
-              Switch(
-                value: onionSkin,
-                onChanged: (v) => setState(() => onionSkin = v),
-              ),
-            ],
-          ),
-
-          // Timeline
-          Container(
-            height: 85,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                IconButton(
-                  onPressed: addFrame,
-                  icon: const Icon(
-                    Icons.add_box,
-                    color: purple,
-                    size: 30,
+              color: const Color(0xFF24212F),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.layers, size: 18),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Character Layers',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: importCharacter,
+                        icon: const Icon(Icons.add),
+                      ),
+                    ],
                   ),
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: widget.project.frames.length,
-                    itemBuilder: (context, index) {
-                      final selected = selectedFrame == index;
-                      return GestureDetector(
-                        onTap: () {
-                          stopPlayback();
-                          setState(() => selectedFrame = index);
-                        },
-                        child: Container(
-                          width: 65,
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? purple.withOpacity(0.35)
-                                : const Color(0xFF292938),
-                            border: Border.all(
-                              color: selected ? purple : Colors.white24,
-                              width: selected ? 2 : 1,
+                  if (widget.project.characters.isEmpty)
+                    const Text(
+                      'No character imported',
+                      style: TextStyle(color: Colors.white54),
+                    )
+                  else
+                    SizedBox(
+                      height: 45,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: widget.project.characters.length,
+                        itemBuilder: (context, index) {
+                          final character =
+                              widget.project.characters[index];
+
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text('Character ${index + 1}'),
+                              selected: selectedCharacter == index,
+                              onSelected: (_) {
+                                setState(() {
+                                  selectedCharacter = index;
+                                });
+                              },
                             ),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.image_outlined),
-                              Text('Frame ${index + 1}'),
-                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  if (selectedCharacter >= 0 &&
+                      selectedCharacter <
+                          widget.project.characters.length)
+                    Row(
+                      children: [
+                        const Text('Size'),
+                        Expanded(
+                          child: Slider(
+                            min: 0.5,
+                            max: 2.0,
+                            value: widget.project
+                                .characters[selectedCharacter].scale
+                                .clamp(0.5, 2.0),
+                            onChanged: (value) {
+                              setState(() {
+                                widget.project
+                                    .characters[selectedCharacter].scale =
+                                    value;
+                              });
+                            },
+                            onChangeEnd: (_) => saveProject(),
                           ),
                         ),
+                        IconButton(
+                          tooltip: 'Show / Hide',
+                          onPressed: () {
+                            setState(() {
+                              final c = widget.project
+                                  .characters[selectedCharacter];
+                              c.visible = !c.visible;
+                            });
+                            saveProject();
+                          },
+                          icon: Icon(
+                            widget.project.characters[selectedCharacter]
+                                    .visible
+                                ? Icons.visibility
+                                : Icons.visibility_off,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete Layer',
+                          onPressed: removeCharacter,
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: Colors.redAccent,
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+
+            // PLAYBACK CONTROLS
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: playing ? stopPlayback : startPlayback,
+                    icon: Icon(
+                      playing ? Icons.pause : Icons.play_arrow,
+                    ),
+                  ),
+                  const Text('FPS'),
+                  const SizedBox(width: 6),
+                  DropdownButton<int>(
+                    value: widget.project.fps,
+                    items: [6, 12, 24, 30].map((fps) {
+                      return DropdownMenuItem(
+                        value: fps,
+                        child: Text('$fps'),
                       );
+                    }).toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+
+                      setState(() {
+                        widget.project.fps = value;
+                      });
+
+                      if (playing) {
+                        stopPlayback();
+                        startPlayback();
+                      }
+
+                      saveProject();
                     },
                   ),
-                ),
-              ],
+                  const Spacer(),
+                  const Text('Loop'),
+                  Switch(
+                    value: widget.project.loop,
+                    onChanged: (value) {
+                      setState(() {
+                        widget.project.loop = value;
+                      });
+                      saveProject();
+                    },
+                  ),
+                  const Text('Onion'),
+                  Switch(
+                    value: onionSkin,
+                    onChanged: (value) {
+                      setState(() => onionSkin = value);
+                    },
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+
+            // TIMELINE
+            Container(
+              height: 82,
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              color: const Color(0xFF24212F),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Add Frame',
+                    onPressed: addFrame,
+                    icon: const Icon(
+                      Icons.add_box,
+                      color: Colors.greenAccent,
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: widget.project.frames.length,
+                      itemBuilder: (context, index) {
+                        final selected = selectedFrame == index;
+
+                        return GestureDetector(
+                          onTap: () {
+                            stopPlayback();
+                            setState(() => selectedFrame = index);
+                          },
+                          child: Container(
+                            width: 58,
+                            margin: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? purple
+                                  : const Color(0xFF393444),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: selected
+                                    ? Colors.white
+                                    : Colors.white24,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.movie, size: 20),
+                                Text('${index + 1}'),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete Frame',
+                    onPressed: deleteFrame,
+                    icon: const Icon(
+                      Icons.remove_circle_outline,
+                      color: Colors.redAccent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -685,22 +1053,22 @@ class _DrawingEditorState extends State<DrawingEditor> {
     return GestureDetector(
       onTap: () {
         setState(() {
-          selectedColor = color.toARGB32();
+          selectedColor = color;
           eraser = false;
         });
       },
       child: Container(
-        width: 27,
-        height: 27,
-        margin: const EdgeInsets.symmetric(horizontal: 5),
+        margin: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        width: 25,
+        height: 25,
         decoration: BoxDecoration(
           color: color,
           shape: BoxShape.circle,
           border: Border.all(
-            color: selectedColor == color.toARGB32()
-                ? purple
+            color: selectedColor == color && !eraser
+                ? Colors.amber
                 : Colors.white54,
-            width: selectedColor == color.toARGB32() ? 3 : 1,
+            width: selectedColor == color && !eraser ? 3 : 1,
           ),
         ),
       ),
@@ -708,69 +1076,62 @@ class _DrawingEditorState extends State<DrawingEditor> {
   }
 }
 
-// ---------------- CANVAS PAINTER ----------------
+// ---------------- DRAWING PAINTER ----------------
 
 class DrawingPainter extends CustomPainter {
   final List<DrawStroke> strokes;
-  final List<DrawStroke> previousStrokes;
+  final double opacity;
 
-  DrawingPainter({
-    required this.strokes,
-    required this.previousStrokes,
+  DrawingPainter(
+    this.strokes, {
+    this.opacity = 1.0,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final background = Paint()..color = Colors.white;
-    canvas.drawRect(Offset.zero & size, background);
+    for (final stroke in strokes) {
+      if (stroke.points.isEmpty) continue;
 
-    void drawStrokes(List<DrawStroke> list, {bool faint = false}) {
-      for (final stroke in list) {
-        if (stroke.points.isEmpty) continue;
+      final paint = Paint()
+        ..color = stroke.eraser
+            ? Colors.white.withOpacity(opacity)
+            : stroke.color.withOpacity(opacity)
+        ..strokeWidth = stroke.width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
 
-        final paint = Paint()
-          ..color = faint
-              ? Colors.red.withOpacity(0.22)
-              : Color(stroke.color)
-          ..strokeWidth = stroke.width
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..style = PaintingStyle.stroke
-          ..blendMode = stroke.erase && !faint
-              ? BlendMode.clear
-              : BlendMode.srcOver;
+      if (stroke.points.length == 1) {
+        final point = Offset(
+          stroke.points.first.dx * size.width,
+          stroke.points.first.dy * size.height,
+        );
 
-        if (stroke.points.length == 1) {
-          final p = Offset(
-            stroke.points.first.dx * size.width,
-            stroke.points.first.dy * size.height,
+        canvas.drawCircle(
+          point,
+          stroke.width / 2,
+          Paint()
+            ..color = paint.color
+            ..style = PaintingStyle.fill,
+        );
+      } else {
+        final path = ui.Path();
+
+        path.moveTo(
+          stroke.points.first.dx * size.width,
+          stroke.points.first.dy * size.height,
+        );
+
+        for (final point in stroke.points.skip(1)) {
+          path.lineTo(
+            point.dx * size.width,
+            point.dy * size.height,
           );
-          canvas.drawCircle(
-            p,
-            stroke.width / 2,
-            paint..style = PaintingStyle.fill,
-          );
-        } else {
-          final path = ui.Path();
-          final first = stroke.points.first;
-          path.moveTo(
-            first.dx * size.width,
-            first.dy * size.height,
-          );
-
-          for (final point in stroke.points.skip(1)) {
-            path.lineTo(
-              point.dx * size.width,
-              point.dy * size.height,
-            );
-          }
-          canvas.drawPath(path, paint);
         }
+
+        canvas.drawPath(path, paint);
       }
     }
-
-    drawStrokes(previousStrokes, faint: true);
-    drawStrokes(strokes);
   }
 
   @override
