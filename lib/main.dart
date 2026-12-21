@@ -5,17 +5,18 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
 const purple = Color(0xFF7952D8);
 const darkBackground = Color(0xFF17151F);
+const secureStorage = FlutterSecureStorage();
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const ToonMakerApp());
 }
-
-// ---------------- APP ----------------
 
 class ToonMakerApp extends StatelessWidget {
   const ToonMakerApp({super.key});
@@ -39,23 +40,20 @@ class ToonMakerApp extends StatelessWidget {
   }
 }
 
-// ---------------- STORAGE ----------------
+// STORAGE
 
 class ProjectStore {
   static Future<Directory> folder() async {
     final root = await getApplicationDocumentsDirectory();
     final dir = Directory('${root.path}/ToonMakerProjects');
-
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
-
     return dir;
   }
 
-  static String safeName(String name) {
-    return name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-  }
+  static String safeName(String name) =>
+      name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
 
   static Future<File> projectFile(String name) async {
     final dir = await folder();
@@ -69,24 +67,19 @@ class ProjectStore {
 
   static Future<AnimationProject?> load(String name) async {
     final file = await projectFile(name);
-
     if (!await file.exists()) return null;
-
-    final data = jsonDecode(await file.readAsString());
-    return AnimationProject.fromJson(data);
+    return AnimationProject.fromJson(
+      jsonDecode(await file.readAsString()),
+    );
   }
 
   static Future<List<String>> list() async {
     final dir = await folder();
-    final files = dir
-        .listSync()
+    return dir.listSync()
         .whereType<File>()
         .where((f) => f.path.endsWith('.json'))
+        .map((f) => f.uri.pathSegments.last.replaceAll('.json', ''))
         .toList();
-
-    return files.map((f) {
-      return f.uri.pathSegments.last.replaceAll('.json', '');
-    }).toList();
   }
 
   static Future<void> delete(String name) async {
@@ -97,7 +90,6 @@ class ProjectStore {
   static Future<String> saveCharacterImage(String sourcePath) async {
     final dir = await folder();
     final imageDir = Directory('${dir.path}/characters');
-
     if (!await imageDir.exists()) {
       await imageDir.create(recursive: true);
     }
@@ -112,12 +104,11 @@ class ProjectStore {
     final saved = await File(sourcePath).copy(
       '${imageDir.path}/$filename',
     );
-
     return saved.path;
   }
 }
 
-// ---------------- DATA MODELS ----------------
+// DATA MODELS
 
 class DrawStroke {
   List<Offset> points;
@@ -133,11 +124,11 @@ class DrawStroke {
   });
 
   Map<String, dynamic> toJson() => {
-        'points': points.map((p) => [p.dx, p.dy]).toList(),
-        'color': color.toARGB32(),
-        'width': width,
-        'eraser': eraser,
-      };
+    'points': points.map((p) => [p.dx, p.dy]).toList(),
+    'color': color.toARGB32(),
+    'width': width,
+    'eraser': eraser,
+  };
 
   factory DrawStroke.fromJson(Map<String, dynamic> json) {
     return DrawStroke(
@@ -161,8 +152,8 @@ class FrameData {
       : strokes = strokes ?? [];
 
   Map<String, dynamic> toJson() => {
-        'strokes': strokes.map((s) => s.toJson()).toList(),
-      };
+    'strokes': strokes.map((s) => s.toJson()).toList(),
+  };
 
   factory FrameData.fromJson(Map<String, dynamic> json) {
     return FrameData(
@@ -189,12 +180,12 @@ class CharacterLayer {
   });
 
   Map<String, dynamic> toJson() => {
-        'path': path,
-        'x': x,
-        'y': y,
-        'scale': scale,
-        'visible': visible,
-      };
+    'path': path,
+    'x': x,
+    'y': y,
+    'scale': scale,
+    'visible': visible,
+  };
 
   factory CharacterLayer.fromJson(Map<String, dynamic> json) {
     return CharacterLayer(
@@ -220,16 +211,16 @@ class AnimationProject {
     List<CharacterLayer>? characters,
     this.fps = 12,
     this.loop = true,
-  })  : frames = frames ?? [FrameData()],
-        characters = characters ?? [];
+  }) : frames = frames ?? [FrameData()],
+       characters = characters ?? [];
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'fps': fps,
-        'loop': loop,
-        'frames': frames.map((f) => f.toJson()).toList(),
-        'characters': characters.map((c) => c.toJson()).toList(),
-      };
+    'name': name,
+    'fps': fps,
+    'loop': loop,
+    'frames': frames.map((f) => f.toJson()).toList(),
+    'characters': characters.map((c) => c.toJson()).toList(),
+  };
 
   factory AnimationProject.fromJson(Map<String, dynamic> json) {
     return AnimationProject(
@@ -246,7 +237,7 @@ class AnimationProject {
   }
 }
 
-// ---------------- HOME SCREEN ----------------
+// HOME SCREEN
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -268,7 +259,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> refresh() async {
     final items = await ProjectStore.list();
     if (!mounted) return;
-
     setState(() {
       projects = items;
       loading = false;
@@ -284,9 +274,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('New Project'),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(
-            labelText: 'Project Name',
-          ),
+          decoration: const InputDecoration(labelText: 'Project Name'),
         ),
         actions: [
           TextButton(
@@ -305,7 +293,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (name == null) return;
-
     final project = AnimationProject(name: name);
     await ProjectStore.save(project);
     await openProject(project);
@@ -318,7 +305,6 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => DrawingEditor(project: project),
       ),
     );
-
     refresh();
   }
 
@@ -340,6 +326,20 @@ class _HomeScreenState extends State<HomeScreen> {
           'ToonMaker Studio V2',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const SettingsScreen(),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: createProject,
@@ -357,7 +357,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   itemCount: projects.length,
                   itemBuilder: (context, index) {
                     final name = projects[index];
-
                     return Card(
                       child: ListTile(
                         leading: const Icon(
@@ -379,15 +378,216 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-// ---------------- DRAWING EDITOR ----------------
+// SETTINGS AND API KEY
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final controller = TextEditingController();
+  bool obscure = true;
+  bool saving = false;
+  bool testing = false;
+  bool hasKey = false;
+
+  @override
+  void initState() {
+    super.initState();
+    loadKey();
+  }
+
+  Future<void> loadKey() async {
+    final key = await secureStorage.read(key: 'gemini_api_key');
+    if (!mounted) return;
+    setState(() {
+      hasKey = key != null && key.isNotEmpty;
+    });
+  }
+
+  Future<void> saveKey() async {
+    final key = controller.text.trim();
+    if (key.isEmpty) {
+      message('Please enter your API Key');
+      return;
+    }
+
+    setState(() => saving = true);
+    try {
+      await secureStorage.write(
+        key: 'gemini_api_key',
+        value: key,
+      );
+      if (!mounted) return;
+      setState(() {
+        hasKey = true;
+        controller.clear();
+      });
+      message('API Key saved on this device');
+    } catch (e) {
+      message('Could not save API Key: $e');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> testKey() async {
+    final typedKey = controller.text.trim();
+    final key = typedKey.isNotEmpty
+        ? typedKey
+        : await secureStorage.read(key: 'gemini_api_key');
+
+    if (key == null || key.isEmpty) {
+      message('First enter or save your API Key');
+      return;
+    }
+
+    setState(() => testing = true);
+
+    HttpClient? client;
+    try {
+      client = HttpClient();
+      final uri = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/'
+        'models/gemini-3.8-flash:generateContent',
+      );
+
+      final request = await client.postUrl(uri);
+      request.headers.set('Content-Type', 'application/json');
+      request.headers.set('x-goog-api-key', key);
+
+      request.write(jsonEncode({
+        'contents': [
+          {
+            'parts': [
+              {'text': 'Reply with the word OK.'}
+            ]
+          }
+        ]
+      }));
+
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+
+      if (!mounted) return;
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        message('API connection successful!');
+      } else {
+        message('API error ${response.statusCode}: ${body.length > 180 ? body.substring(0, 180) : body}');
+      }
+    } catch (e) {
+      message('Connection failed: $e');
+    } finally {
+      client?.close(force: true);
+      if (mounted) setState(() => testing = false);
+    }
+  }
+
+  Future<void> deleteKey() async {
+    await secureStorage.delete(key: 'gemini_api_key');
+    if (!mounted) return;
+    setState(() => hasKey = false);
+    message('Saved API Key deleted');
+  }
+
+  void message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text)),
+    );
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          const Icon(Icons.auto_awesome, size: 55, color: purple),
+          const SizedBox(height: 12),
+          const Text(
+            'Google AI Studio',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Enter your Gemini API Key. It will be stored securely on this device.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 22),
+          TextField(
+            controller: controller,
+            obscureText: obscure,
+            decoration: InputDecoration(
+              labelText: 'Gemini API Key',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  obscure ? Icons.visibility : Icons.visibility_off,
+                ),
+                onPressed: () => setState(() => obscure = !obscure),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: saving ? null : saveKey,
+            icon: const Icon(Icons.save),
+            label: Text(saving ? 'Saving...' : 'Save API Key'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: testing ? null : testKey,
+            icon: const Icon(Icons.wifi_tethering),
+            label: Text(testing ? 'Testing...' : 'Test API Key'),
+          ),
+          const SizedBox(height: 12),
+          if (hasKey)
+            ListTile(
+              leading: const Icon(Icons.verified, color: Colors.green),
+              title: const Text('API Key saved'),
+              subtitle: const Text('A key is stored on this device.'),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                onPressed: deleteKey,
+              ),
+            )
+          else
+            const ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('No API Key saved'),
+            ),
+          const SizedBox(height: 16),
+          const Text(
+            'Never share your API Key or upload it to GitHub. '
+            'A key stored inside a mobile app is not fully protected '
+            'from extraction. A backend is recommended for production.',
+            style: TextStyle(color: Colors.orangeAccent),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// DRAWING EDITOR
 
 class DrawingEditor extends StatefulWidget {
   final AnimationProject project;
 
-  const DrawingEditor({
-    super.key,
-    required this.project,
-  });
+  const DrawingEditor({super.key, required this.project});
 
   @override
   State<DrawingEditor> createState() => _DrawingEditorState();
@@ -420,11 +620,7 @@ class _DrawingEditorState extends State<DrawingEditor> {
 
   Future<void> importCharacter() async {
     final picker = ImagePicker();
-
-    final picked = await picker.pickImage(
-      source: ImageSource.gallery,
-    );
-
+    final picked = await picker.pickImage(source: ImageSource.gallery);
     if (picked == null) return;
 
     try {
@@ -432,18 +628,13 @@ class _DrawingEditorState extends State<DrawingEditor> {
           await ProjectStore.saveCharacterImage(picked.path);
 
       if (!mounted) return;
-
       setState(() {
-        widget.project.characters.add(
-          CharacterLayer(path: savedPath),
-        );
+        widget.project.characters.add(CharacterLayer(path: savedPath));
         selectedCharacter = widget.project.characters.length - 1;
       });
-
       await saveProject();
     } catch (e) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Image import failed: $e')),
       );
@@ -455,45 +646,36 @@ class _DrawingEditorState extends State<DrawingEditor> {
       widget.project.frames.add(FrameData());
       selectedFrame = widget.project.frames.length - 1;
     });
-
     saveProject();
   }
 
   void deleteFrame() {
     if (widget.project.frames.length <= 1) return;
-
     setState(() {
       widget.project.frames.removeAt(selectedFrame);
-
       if (selectedFrame >= widget.project.frames.length) {
         selectedFrame = widget.project.frames.length - 1;
       }
     });
-
     saveProject();
   }
 
   void startPlayback() {
     if (widget.project.frames.length <= 1) return;
-
     setState(() => playing = true);
-
     timer?.cancel();
 
     timer = Timer.periodic(
       Duration(milliseconds: (1000 / widget.project.fps).round()),
       (_) {
         if (!mounted) return;
-
-        setState(() {
-          if (selectedFrame < widget.project.frames.length - 1) {
-            selectedFrame++;
-          } else if (widget.project.loop) {
-            selectedFrame = 0;
-          } else {
-            stopPlayback();
-          }
-        });
+        if (selectedFrame < widget.project.frames.length - 1) {
+          setState(() => selectedFrame++);
+        } else if (widget.project.loop) {
+          setState(() => selectedFrame = 0);
+        } else {
+          stopPlayback();
+        }
       },
     );
   }
@@ -501,10 +683,7 @@ class _DrawingEditorState extends State<DrawingEditor> {
   void stopPlayback() {
     timer?.cancel();
     timer = null;
-
-    if (mounted) {
-      setState(() => playing = false);
-    }
+    if (mounted) setState(() => playing = false);
   }
 
   void addPoint(Offset localPosition, Size size, {bool start = false}) {
@@ -521,7 +700,6 @@ class _DrawingEditorState extends State<DrawingEditor> {
           width: brushSize,
           eraser: eraser,
         );
-
         current.strokes.add(activeStroke!);
       } else {
         activeStroke?.points.add(point);
@@ -540,11 +718,10 @@ class _DrawingEditorState extends State<DrawingEditor> {
     Size canvasSize,
   ) {
     setState(() {
-      character.x = (character.x + delta.dx / canvasSize.width)
-          .clamp(0.0, 0.85);
-
-      character.y = (character.y + delta.dy / canvasSize.height)
-          .clamp(0.0, 0.85);
+      character.x =
+          (character.x + delta.dx / canvasSize.width).clamp(0.0, 0.85);
+      character.y =
+          (character.y + delta.dy / canvasSize.height).clamp(0.0, 0.85);
     });
   }
 
@@ -553,13 +730,37 @@ class _DrawingEditorState extends State<DrawingEditor> {
         selectedCharacter >= widget.project.characters.length) {
       return;
     }
-
     setState(() {
       widget.project.characters.removeAt(selectedCharacter);
       selectedCharacter = -1;
     });
-
     saveProject();
+  }
+
+  Widget colorButton(Color color) {
+    return GestureDetector(
+      onTap: () {
+        setState(() {
+          selectedColor = color;
+          eraser = false;
+        });
+      },
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        width: 25,
+        height: 25,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selectedColor == color && !eraser
+                ? Colors.amber
+                : Colors.white54,
+            width: selectedColor == color && !eraser ? 3 : 1,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -578,9 +779,7 @@ class _DrawingEditorState extends State<DrawingEditor> {
             icon: const Icon(Icons.save),
             onPressed: () async {
               await saveProject();
-
               if (!mounted) return;
-
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('Project Saved')),
               );
@@ -687,10 +886,7 @@ class _DrawingEditorState extends State<DrawingEditor> {
                     return Container(
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        border: Border.all(
-                          color: purple,
-                          width: 2,
-                        ),
+                        border: Border.all(color: purple, width: 2),
                       ),
                       child: Stack(
                         clipBehavior: Clip.hardEdge,
@@ -705,13 +901,11 @@ class _DrawingEditorState extends State<DrawingEditor> {
                                 ),
                               ),
                             ),
-
                           Positioned.fill(
                             child: CustomPaint(
                               painter: DrawingPainter(current.strokes),
                             ),
                           ),
-
                           Positioned.fill(
                             child: GestureDetector(
                               behavior: HitTestBehavior.translucent,
@@ -731,7 +925,6 @@ class _DrawingEditorState extends State<DrawingEditor> {
                               onPanEnd: (_) => finishStroke(),
                             ),
                           ),
-
                           ...List.generate(
                             widget.project.characters.length,
                             (index) {
@@ -744,7 +937,6 @@ class _DrawingEditorState extends State<DrawingEditor> {
 
                               final imageWidth =
                                   canvasSize.width * 0.25 * character.scale;
-
                               final imageHeight =
                                   canvasSize.height * 0.55 * character.scale;
 
@@ -755,14 +947,10 @@ class _DrawingEditorState extends State<DrawingEditor> {
                                 height: imageHeight,
                                 child: GestureDetector(
                                   onTap: () {
-                                    setState(() {
-                                      selectedCharacter = index;
-                                    });
+                                    setState(() => selectedCharacter = index);
                                   },
                                   onPanStart: (_) {
-                                    setState(() {
-                                      selectedCharacter = index;
-                                    });
+                                    setState(() => selectedCharacter = index);
                                   },
                                   onPanUpdate: (details) {
                                     moveCharacter(
@@ -784,14 +972,13 @@ class _DrawingEditorState extends State<DrawingEditor> {
                                     child: Image.file(
                                       File(character.path),
                                       fit: BoxFit.contain,
-                                      errorBuilder: (_, __, ___) {
-                                        return const Center(
-                                          child: Icon(
-                                            Icons.broken_image,
-                                            color: Colors.red,
-                                          ),
-                                        );
-                                      },
+                                      errorBuilder: (_, __, ___) =>
+                                          const Center(
+                                        child: Icon(
+                                          Icons.broken_image,
+                                          color: Colors.red,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -845,18 +1032,13 @@ class _DrawingEditorState extends State<DrawingEditor> {
                         scrollDirection: Axis.horizontal,
                         itemCount: widget.project.characters.length,
                         itemBuilder: (context, index) {
-                          final character =
-                              widget.project.characters[index];
-
                           return Padding(
                             padding: const EdgeInsets.only(right: 8),
                             child: ChoiceChip(
                               label: Text('Character ${index + 1}'),
                               selected: selectedCharacter == index,
                               onSelected: (_) {
-                                setState(() {
-                                  selectedCharacter = index;
-                                });
+                                setState(() => selectedCharacter = index);
                               },
                             ),
                           );
@@ -864,8 +1046,7 @@ class _DrawingEditorState extends State<DrawingEditor> {
                       ),
                     ),
                   if (selectedCharacter >= 0 &&
-                      selectedCharacter <
-                          widget.project.characters.length)
+                      selectedCharacter < widget.project.characters.length)
                     Row(
                       children: [
                         const Text('Size'),
@@ -878,9 +1059,8 @@ class _DrawingEditorState extends State<DrawingEditor> {
                                 .clamp(0.5, 2.0),
                             onChanged: (value) {
                               setState(() {
-                                widget.project
-                                    .characters[selectedCharacter].scale =
-                                    value;
+                                widget.project.characters[selectedCharacter]
+                                    .scale = value;
                               });
                             },
                             onChangeEnd: (_) => saveProject(),
@@ -917,7 +1097,7 @@ class _DrawingEditorState extends State<DrawingEditor> {
               ),
             ),
 
-            // PLAYBACK CONTROLS
+            // PLAYBACK
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
@@ -940,16 +1120,11 @@ class _DrawingEditorState extends State<DrawingEditor> {
                     }).toList(),
                     onChanged: (value) {
                       if (value == null) return;
-
-                      setState(() {
-                        widget.project.fps = value;
-                      });
-
+                      setState(() => widget.project.fps = value);
                       if (playing) {
                         stopPlayback();
                         startPlayback();
                       }
-
                       saveProject();
                     },
                   ),
@@ -958,9 +1133,7 @@ class _DrawingEditorState extends State<DrawingEditor> {
                   Switch(
                     value: widget.project.loop,
                     onChanged: (value) {
-                      setState(() {
-                        widget.project.loop = value;
-                      });
+                      setState(() => widget.project.loop = value);
                       saveProject();
                     },
                   ),
@@ -997,7 +1170,6 @@ class _DrawingEditorState extends State<DrawingEditor> {
                       itemCount: widget.project.frames.length,
                       itemBuilder: (context, index) {
                         final selected = selectedFrame == index;
-
                         return GestureDetector(
                           onTap: () {
                             stopPlayback();
@@ -1048,44 +1220,15 @@ class _DrawingEditorState extends State<DrawingEditor> {
       ),
     );
   }
-
-  Widget colorButton(Color color) {
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          selectedColor = color;
-          eraser = false;
-        });
-      },
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-        width: 25,
-        height: 25,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selectedColor == color && !eraser
-                ? Colors.amber
-                : Colors.white54,
-            width: selectedColor == color && !eraser ? 3 : 1,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
-// ---------------- DRAWING PAINTER ----------------
+// DRAWING PAINTER
 
 class DrawingPainter extends CustomPainter {
   final List<DrawStroke> strokes;
   final double opacity;
 
-  DrawingPainter(
-    this.strokes, {
-    this.opacity = 1.0,
-  });
+  DrawingPainter(this.strokes, {this.opacity = 1.0});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1106,7 +1249,6 @@ class DrawingPainter extends CustomPainter {
           stroke.points.first.dx * size.width,
           stroke.points.first.dy * size.height,
         );
-
         canvas.drawCircle(
           point,
           stroke.width / 2,
@@ -1116,7 +1258,6 @@ class DrawingPainter extends CustomPainter {
         );
       } else {
         final path = ui.Path();
-
         path.moveTo(
           stroke.points.first.dx * size.width,
           stroke.points.first.dy * size.height,
@@ -1128,7 +1269,6 @@ class DrawingPainter extends CustomPainter {
             point.dy * size.height,
           );
         }
-
         canvas.drawPath(path, paint);
       }
     }
