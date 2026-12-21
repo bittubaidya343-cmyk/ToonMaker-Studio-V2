@@ -25,7 +25,10 @@ jobs:
 
       - name: Create Flutter Project
         run: flutter create --project-name toonmaker_studio_v2 --platforms=android .
-
+      
+      - name: Add Internet Permission
+        run: |
+          python3 -c "from pathlib import Path; p=Path('android/app/src/main/AndroidManifest.xml'); s=p.read_text(); perm='<uses-permission android:name=\"android.permission.INTERNET\" />'; s=s.replace('<application', perm + '\n    <application', 1) if perm not in s else s; p.write_text(s)"
       - name: Restore App Code
         run: cp /tmp/toonmaker_main.dart lib/main.dart
 
